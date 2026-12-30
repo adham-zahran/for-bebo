@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>For Bebo ❤️</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#12060a;color:#fff5e6;font-family:Georgia,serif;height:100vh;height:100dvh;overflow:hidden;display:flex;justify-content:center}
+#stage{position:relative;width:min(100vw,56.25vh);width:min(100vw,56.25dvh);height:100%;overflow:hidden}
+#bg{position:absolute;inset:-30px;background-size:cover;background-position:center;filter:blur(22px) brightness(.35)}
+#photo{position:absolute;top:4%;left:5%;width:90%;height:70%;object-fit:contain;opacity:0}
+#text{position:absolute;bottom:5%;width:100%;padding:0 24px;text-align:center;font-size:clamp(17px,2.6vh,28px);line-height:1.5;font-style:italic;text-shadow:0 2px 10px #000;opacity:0}
+.show#photo{animation:zoom 1.4s ease forwards}
+.show#text{animation:up 1.4s .5s ease forwards}
+@keyframes zoom{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
+@keyframes up{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;background:#12060a;font-size:28px;cursor:pointer;z-index:5}
+#start span{animation:beat 1.2s infinite}
+@keyframes beat{50%{transform:scale(1.1)}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <img id="photo" alt="">
+  <div id="text"></div>
+  <canvas id="fx"></canvas>
+  <div id="start"><span>Bebo,<br>tap to open ❤️</span></div>
+</div>
+<audio id="music" src="music.mp3" loop preload="auto"></audio>
+<script>
+const slides = [
+ ["1.jpeg","2018. It started with one long message.<br>I didn't even promise you a good year 😅",7000],
+ ["2.jpeg","Then came the day we raised our hands<br>and asked God for each other.",5500],
+ ["3.jpeg","One small ring,<br>one very big yes. 💍",5500],
+ ["4.jpeg","Since then, even an ordinary outing<br>feels like a celebration.",5000],
+ ["5.jpeg","Every place looks better<br>with you next to me.",5000],
+ ["6.jpeg","You are my light<br>on the darkest nights.",5000],
+ ["7.jpeg","All these years,<br>and I would still choose you.",5000],
+ ["8.jpeg","2027: the year I get to call you my wife,<br>in sha Allah.<br><b>Happy New Year, Bebo ❤️</b>",0]
+];
+const $ = id => document.getElementById(id);
+const c = $("fx"), x = c.getContext("2d");
+let i = 0, finale = false, parts = [];
+const preloaded = slides.map(s => { const img = new Image(); img.src = s[0]; return img; });
+
+function show(){
+  const [src, words, time] = slides[i];
+  const p = $("photo"), t = $("text");
+  p.classList.remove("show"); t.classList.remove("show");
+  void p.offsetWidth;
+  p.src = src; t.innerHTML = words;
+  $("bg").style.backgroundImage = `url(${src})`;
+  p.classList.add("show"); t.classList.add("show");
+  if (time) setTimeout(() => { i++; show(); }, time);
+  else finale = true;
+}
+
+$("start").onclick = () => {
+  $("start").remove();
+  $("music").play().catch(() => {});
+  c.width = c.clientWidth; c.height = c.clientHeight;
+  show(); draw();
+};
+
+function draw(){
+  x.clearRect(0, 0, c.width, c.height);
+  if (Math.random() < .06)
+    parts.push({x:Math.random()*c.width, y:c.height, vx:0, vy:-1.2, life:400, heart:true});
+  if (finale && Math.random() < .035) {
+    const fx = Math.random()*c.width, fy = Math.random()*c.height*.5;
+    const color = `hsl(${Math.random()*60+10},100%,65%)`;
+    for (let k = 0; k < 50; k++) {
+      const a = k/50*6.28, s = Math.random()*3+1;
+      parts.push({x:fx, y:fy, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:60, color});
+    }
+  }
+  parts = parts.filter(p => p.life-- > 0);
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy;
+    if (p.heart) {
+      x.globalAlpha = .6; x.font = "18px serif"; x.fillText("❤️", p.x, p.y);
+    } else {
+      p.vy += .03; x.globalAlpha = p.life/60; x.fillStyle = p.color;
+      x.fillRect(p.x, p.y, 3, 3);
+    }
+  }
+  requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
