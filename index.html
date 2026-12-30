@@ -19,6 +19,9 @@ body{background:#12060a;color:#fff5e6;font-family:Georgia,serif;height:100vh;hei
 canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;background:#12060a;font-size:28px;cursor:pointer;z-index:5}
 #start span{animation:beat 1.2s infinite}
+#start{flex-direction:column;gap:40px}
+.btn{font:16px Georgia,serif;color:#fff5e6;background:#8c1d40;border:0;border-radius:30px;padding:12px 24px;cursor:pointer;text-decoration:none}
+#save{position:absolute;top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:6}
 @keyframes beat{50%{transform:scale(1.1)}}
 </style>
 </head>
@@ -28,7 +31,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   <img id="photo" alt="">
   <div id="text"></div>
   <canvas id="fx"></canvas>
-  <div id="start"><span>Bebo,<br>tap to open ❤️</span></div>
+  <div id="start"><span>Bebo,<br>tap to open ❤️</span><button id="rec" class="btn">⬇️ Download video</button></div>
 </div>
 <audio id="music" src="music.mp3"  preload="auto"></audio>
 <script>
@@ -44,7 +47,7 @@ const slides = [
 ];
 const $ = id => document.getElementById(id);
 const c = $("fx"), x = c.getContext("2d");
-let i = 0, finale = false, parts = [];
+let i = 0, finale = false, parts = [], slideStart = 0;
 const preloaded = slides.map(s => { const img = new Image(); img.src = s[0]; return img; });
 
 function show(){
@@ -55,9 +58,18 @@ function show(){
   p.src = src; t.innerHTML = words;
   $("bg").style.backgroundImage = `url(${src})`;
   p.classList.add("show"); t.classList.add("show");
+  slideStart = performance.now();
   if (time) setTimeout(() => { i++; show(); }, time);
   else finale = true;
 }
+
+$("rec").onclick = e => {
+  e.stopPropagation();
+  if (location.protocol === "file:") return alert("التسجيل لازم يشتغل من رابط http مش من الملف مباشرة");
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return alert("المتصفح ده مش بيدعم التسجيل، جرّب Chrome");
+  $("start").onclick();
+  record();
+};
 
 $("start").onclick = () => {
   $("start").remove();
@@ -65,6 +77,105 @@ $("start").onclick = () => {
   c.width = c.clientWidth; c.height = c.clientHeight;
   show(); draw();
 };
+
+// ===== Video recording =====
+const END_SECONDS = 20; // how long the last slide stays in the video
+
+function record(){
+  const k = 720 / c.width;
+  const out = document.createElement("canvas");
+  out.width = 720; out.height = Math.round(c.height * k / 2) * 2;
+  out.style.cssText = "position:fixed;left:-9999px;top:0;width:auto;height:auto";
+  document.body.appendChild(out);
+  const g = out.getContext("2d"), W = out.width, H = out.height;
+  const small = document.createElement("canvas");
+  small.width = 36; small.height = Math.round(36 * H / W);
+  const sg = small.getContext("2d");
+
+  const stream = out.captureStream(30);
+  const audio = new AudioContext();
+  const source = audio.createMediaElementSource($("music"));
+  const dest = audio.createMediaStreamDestination();
+  source.connect(dest); source.connect(audio.destination);
+  audio.resume();
+  stream.addTrack(dest.stream.getAudioTracks()[0]);
+
+  const type = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"]
+    .find(t => MediaRecorder.isTypeSupported(t));
+  const recorder = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: 5e6});
+  const chunks = [];
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onstop = () => {
+    const a = document.createElement("a");
+    a.id = "save"; a.className = "btn"; a.textContent = "⬇️ Save video";
+    a.href = URL.createObjectURL(new Blob(chunks, {type}));
+    a.download = "For-Bebo." + (type.startsWith("video/mp4") ? "mp4" : "webm");
+    $("stage").appendChild(a);
+    a.click();
+    out.remove();
+  };
+
+  navigator.wakeLock?.request("screen").catch(() => {});
+
+  const ease = n => { n = Math.min(Math.max(n, 0), 1); return n * n * (3 - 2 * n); };
+  let endAt = 0;
+
+  function frame(now){
+    const img = preloaded[i], age = (now - slideStart) / 1000;
+    g.fillStyle = "#12060a"; g.fillRect(0, 0, W, H);
+
+    if (img.naturalWidth) {
+      // blurred background: shrink then enlarge
+      const cover = Math.max(small.width / img.naturalWidth, small.height / img.naturalHeight);
+      const bw = img.naturalWidth * cover, bh = img.naturalHeight * cover;
+      sg.drawImage(img, (small.width - bw) / 2, (small.height - bh) / 2, bw, bh);
+      g.drawImage(small, -30, -30, W + 60, H + 60);
+      g.fillStyle = "rgba(0,0,0,.65)"; g.fillRect(0, 0, W, H);
+
+      // photo with zoom in
+      const t = ease(age / 1.4);
+      const fit = Math.min(W * .9 / img.naturalWidth, H * .7 / img.naturalHeight) * (.85 + .15 * t);
+      const pw = img.naturalWidth * fit, ph = img.naturalHeight * fit;
+      g.globalAlpha = t;
+      g.drawImage(img, W / 2 - pw / 2, H * .39 - ph / 2, pw, ph);
+    }
+
+    drawText(g, W, H, k, ease((age - .5) / 1.4));
+    g.globalAlpha = 1;
+    g.drawImage(c, 0, 0, W, H); // hearts and fireworks
+
+    if (finale && !endAt) endAt = now + END_SECONDS * 1000;
+    if (endAt && now >= endAt) return recorder.stop();
+    requestAnimationFrame(frame);
+  }
+
+  recorder.start(1000);
+  requestAnimationFrame(frame);
+}
+
+function drawText(g, W, H, k, t){
+  const size = parseFloat(getComputedStyle($("text")).fontSize) * k;
+  const lines = [];
+  slides[i][1].split("<br>").forEach(part => {
+    const bold = part.includes("<b>");
+    const font = `italic ${bold ? "bold " : ""}${size}px Georgia, serif`;
+    g.font = font;
+    let line = "";
+    for (const word of part.replace(/<\/?b>/g, "").split(" ")) {
+      const next = line ? line + " " + word : word;
+      if (line && g.measureText(next).width > W - 48 * k) { lines.push([line, font]); line = word; }
+      else line = next;
+    }
+    lines.push([line, font]);
+  });
+  g.save();
+  g.globalAlpha = t;
+  g.fillStyle = "#fff5e6"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.shadowColor = "#000"; g.shadowBlur = 10 * k; g.shadowOffsetY = 2 * k;
+  const top = H * .95 - lines.length * size * 1.5 + 30 * k * (1 - t);
+  lines.forEach(([line, font], n) => { g.font = font; g.fillText(line, W / 2, top + size * 1.5 * (n + .5)); });
+  g.restore();
+}
 
 function draw(){
   x.clearRect(0, 0, c.width, c.height);
